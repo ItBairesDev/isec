@@ -1,0 +1,143 @@
+# ==============================================================================
+# 1. SYSTEM DATA COLLECTION
+# ==============================================================================
+$currentUser = $env:USERNAME
+$hostname = $env:COMPUTERNAME
+$compSystem = Get-CimInstance Win32_ComputerSystem
+$bios = Get-CimInstance Win32_BIOS
+
+$manufacturer = $compSystem.Manufacturer
+$model = $compSystem.Model
+$serial = $bios.SerialNumber
+
+# ==============================================================================
+# 2. GRAPHICAL USER INTERFACE (WPF / WinForms)
+# ==============================================================================
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = "IT Provisioning Tool"
+$form.Size = New-Object System.Drawing.Size(420, 530) # Altura ajustada
+$form.StartPosition = "CenterScreen"
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+
+# --- INFO BOX (Top) ---
+$infoBox = New-Object System.Windows.Forms.RichTextBox
+$infoBox.Location = New-Object System.Drawing.Point(40, 20)
+$infoBox.Size = New-Object System.Drawing.Size(320, 110)
+$infoBox.ReadOnly = $true
+$infoBox.BackColor = $form.BackColor 
+$infoBox.BorderStyle = 'None'
+$infoBox.Font = New-Object System.Drawing.Font("Segoe UI", 10)
+
+# Lógica para colorear el Username
+$infoBox.SelectionColor = "Black"
+$infoBox.AppendText("User:             ")
+
+if ($currentUser -notmatch "^[a-zA-Z]+\.[a-zA-Z]+$") {
+    $infoBox.SelectionColor = "Red"
+    $infoBox.SelectionFont = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
+} else {
+    $infoBox.SelectionColor = "DarkGreen"
+}
+$infoBox.AppendText("$currentUser`n")
+$infoBox.SelectionFont = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Regular)
+
+# Resto de la información (Sin el correo, que ahora va abajo)
+$infoBox.SelectionColor = "Black"
+$infoBox.AppendText("Manufacturer:     $manufacturer`n")
+$infoBox.AppendText("Model:            $model`n")
+$infoBox.AppendText("Serial Number:    $serial`n")
+$infoBox.AppendText("Hostname:         $hostname`n")
+
+$form.Controls.Add($infoBox)
+
+# --- MANUAL EMAIL INPUT & SSO BUTTON ---
+$lblEmail = New-Object System.Windows.Forms.Label
+$lblEmail.Location = New-Object System.Drawing.Point(40, 140)
+$lblEmail.Size = New-Object System.Drawing.Size(45, 20)
+$lblEmail.Text = "Email:"
+$lblEmail.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+$form.Controls.Add($lblEmail)
+
+$txtEmail = New-Object System.Windows.Forms.TextBox
+$txtEmail.Location = New-Object System.Drawing.Point(85, 137)
+$txtEmail.Size = New-Object System.Drawing.Size(185, 25)
+$txtEmail.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+$form.Controls.Add($txtEmail)
+
+$btnSSO = New-Object System.Windows.Forms.Button
+$btnSSO.Location = New-Object System.Drawing.Point(280, 136)
+$btnSSO.Size = New-Object System.Drawing.Size(80, 25)
+$btnSSO.Text = "SSO Web"
+$btnSSO.Add_Click({
+    # URL de tu portal SSO (Puedes cambiarla a la de tu empresa)
+    $ssoUrl = "https://myaccount.google.com/"
+    
+    try {
+        # Intenta forzar la apertura en Chrome
+        Start-Process "chrome.exe" -ArgumentList $ssoUrl -ErrorAction Stop
+    } catch {
+        # Si Chrome no está instalado, abre el navegador por defecto
+        Start-Process $ssoUrl
+    }
+})
+$form.Controls.Add($btnSSO)
+
+# --- DIVIDER LINE ---
+$divider = New-Object System.Windows.Forms.Label
+$divider.BorderStyle = [System.Windows.Forms.BorderStyle]::Fixed3D
+$divider.Location = New-Object System.Drawing.Point(20, 180)
+$divider.Size = New-Object System.Drawing.Size(365, 2)
+$form.Controls.Add($divider)
+
+# --- BUTTONS ---
+$startY = 200 
+$btnHeight = 40
+$spacing = 10
+
+$btnMDM = New-Object System.Windows.Forms.Button
+$btnMDM.Location = New-Object System.Drawing.Point(60, $startY)
+$btnMDM.Size = New-Object System.Drawing.Size(280, $btnHeight)
+$btnMDM.Text = "1. Force MDM Installation"
+$btnMDM.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Installing MDM...", "Action") })
+$form.Controls.Add($btnMDM)
+
+$btnCS = New-Object System.Windows.Forms.Button
+$btnCS.Location = New-Object System.Drawing.Point(60, ($startY + $btnHeight + $spacing))
+$btnCS.Size = New-Object System.Drawing.Size(280, $btnHeight)
+$btnCS.Text = "2. Install CrowdStrike EDR"
+$btnCS.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Installing EDR...", "Action") })
+$form.Controls.Add($btnCS)
+
+$btnInv = New-Object System.Windows.Forms.Button
+$btnInv.Location = New-Object System.Drawing.Point(60, ($startY + ($btnHeight*2) + ($spacing*2)))
+$btnInv.Size = New-Object System.Drawing.Size(280, $btnHeight)
+$btnInv.Text = "3. Register in Inventory"
+$btnInv.Add_Click({
+    $emailValue = $txtEmail.Text
+    if ([string]::IsNullOrWhiteSpace($emailValue)) {
+        [System.Windows.Forms.MessageBox]::Show("Please enter the user's email first.", "Warning", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning)
+    } else {
+        [System.Windows.Forms.MessageBox]::Show("Registered S/N: $serial`nAssigned to: $emailValue", "Inventory")
+    }
+})
+$form.Controls.Add($btnInv)
+
+$btnUser = New-Object System.Windows.Forms.Button
+$btnUser.Location = New-Object System.Drawing.Point(60, ($startY + ($btnHeight*3) + ($spacing*3)))
+$btnUser.Size = New-Object System.Drawing.Size(280, $btnHeight)
+$btnUser.Text = "4. Fix Username Format"
+$btnUser.Add_Click({
+    if ($currentUser -notmatch "^[a-zA-Z]+\.[a-zA-Z]+$") {
+        [System.Windows.Forms.MessageBox]::Show("Correction script would launch here.", "Correction")
+    } else {
+        [System.Windows.Forms.MessageBox]::Show("The user already has a valid format.", "Notice")
+    }
+})
+$form.Controls.Add($btnUser)
+
+# Show Window
+$form.ShowDialog() | Out-Null
