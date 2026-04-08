@@ -27,7 +27,6 @@ while (-not $Authenticated) {
         $TokenResponse = Invoke-RestMethod -Uri "https://oauth2.googleapis.com/token" -Method POST -Body @{
             client_id = $ClientID; device_code = $DeviceAuthResponse.device_code; grant_type = "urn:ietf:params:oauth:grant-type:device_code"
         } -ErrorAction Stop
-        
         $AccessToken = $TokenResponse.access_token
         $Authenticated = $true
         
@@ -37,12 +36,13 @@ while (-not $Authenticated) {
         Write-Host "`nAuthentication successful!" -ForegroundColor Green
 
     } catch {
-        # Manejo de errores robusto para el polling de Google
+        # Manejo de errores robusto para Windows PowerShell 5.1
         if ($_.Exception.Response) {
             $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
             $errBody = $reader.ReadToEnd() | ConvertFrom-Json
             
             if ($errBody.error -eq "authorization_pending") {
+                # El usuario aún no ha puesto el código en el navegador, imprimimos un punto para mostrar que sigue esperando
                 Write-Host "." -NoNewline
             } elseif ($errBody.error -eq "expired_token") {
                 Write-Host "`nCode expired. Please run the script again." -ForegroundColor Red
@@ -52,6 +52,7 @@ while (-not $Authenticated) {
                 exit
             }
         } else {
+            # Si hay un error de red (ej. se cae el internet)
             Write-Host "`nNetwork Error: $_" -ForegroundColor Red
             exit
         }
