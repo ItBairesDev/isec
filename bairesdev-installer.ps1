@@ -1,5 +1,5 @@
 # ==============================================================================
-# 1. AUTENTICACIÓN OAUTH (Validación de Google)
+# 1. OAUTH AUTHENTICATION (Google)
 # ==============================================================================
 $ClientID = "512978007445-bj3pmdir3ploved2314f3dpqmgaml454.apps.googleusercontent.com"
 $Scope = "openid email profile"
@@ -10,15 +10,18 @@ $DeviceCodeParams = @{
     Body = @{ client_id = $ClientID; scope = $Scope }
 }
 
-# Descomenta estas líneas cuando tengas tu Client ID listo para usar OAuth
-<#
+# Variable por defecto en caso de que comentes el bloque de OAuth para hacer pruebas
+$userEmail = "Not authenticated (Test Mode)"
+
+# Descomenta este bloque <# ... #> cuando tengas tu Client ID
+
 $DeviceAuthResponse = Invoke-RestMethod @DeviceCodeParams
 Clear-Host
 Write-Host "=============================================" -ForegroundColor Cyan
-Write-Host " REQUIERE AUTENTICACIÓN PARA CONTINUAR" -ForegroundColor Yellow
+Write-Host " AUTHENTICATION REQUIRED TO CONTINUE" -ForegroundColor Yellow
 Write-Host "=============================================" -ForegroundColor Cyan
-Write-Host "1. Abre tu navegador y ve a: $($DeviceAuthResponse.verification_url)"
-Write-Host "2. Ingresa este código: " -NoNewline; Write-Host $($DeviceAuthResponse.user_code) -ForegroundColor Green
+Write-Host "1. Open your browser and go to: $($DeviceAuthResponse.verification_url)"
+Write-Host "2. Enter this code: " -NoNewline; Write-Host $($DeviceAuthResponse.user_code) -ForegroundColor Green
 
 $Authenticated = $false
 while (-not $Authenticated) {
@@ -29,15 +32,20 @@ while (-not $Authenticated) {
         } -ErrorAction Stop
         $AccessToken = $TokenResponse.access_token
         $Authenticated = $true
+        
+        # OBTENER EL CORREO DEL USUARIO AUTENTICADO
+        $UserInfo = Invoke-RestMethod -Uri "https://www.googleapis.com/oauth2/v3/userinfo" -Headers @{ Authorization = "Bearer $AccessToken" }
+        $userEmail = $UserInfo.email
+
     } catch {
         $err = $_.ErrorDetails.Message | ConvertFrom-Json
-        if ($err.error -eq "expired_token") { Write-Host "`nCódigo expirado." -ForegroundColor Red; exit }
+        if ($err.error -eq "expired_token") { Write-Host "`nCode expired." -ForegroundColor Red; exit }
     }
 }
-#>
+
 
 # ==============================================================================
-# 2. RECOPILACIÓN DE DATOS DEL SISTEMA
+# 2. SYSTEM DATA COLLECTION
 # ==============================================================================
 $currentUser = $env:USERNAME
 $hostname = $env:COMPUTERNAME
@@ -49,31 +57,30 @@ $model = $compSystem.Model
 $serial = $bios.SerialNumber
 
 # ==============================================================================
-# 3. INTERFAZ GRÁFICA (WPF / WinForms)
+# 3. GRAPHICAL USER INTERFACE (WPF / WinForms)
 # ==============================================================================
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "Aprovisionamiento IT"
-# Aumentamos el tamaño de la ventana para que quepa la información
-$form.Size = New-Object System.Drawing.Size(420, 450)
+$form.Text = "IT Provisioning Tool"
+$form.Size = New-Object System.Drawing.Size(420, 500) # Formulario más alto
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 
-# --- CUADRO DE TEXTO SUPERIOR (Información del Equipo) ---
+# --- INFO BOX (Top) ---
 $infoBox = New-Object System.Windows.Forms.RichTextBox
 $infoBox.Location = New-Object System.Drawing.Point(40, 20)
-$infoBox.Size = New-Object System.Drawing.Size(320, 90)
+$infoBox.Size = New-Object System.Drawing.Size(320, 130) # Cuadro de texto más alto
 $infoBox.ReadOnly = $true
-$infoBox.BackColor = $form.BackColor # Para que parezca texto normal, no un input
+$infoBox.BackColor = $form.BackColor 
 $infoBox.BorderStyle = 'None'
 $infoBox.Font = New-Object System.Drawing.Font("Segoe UI", 10)
 
-# Lógica para colorear y escribir el nombre de usuario
+# Lógica para colorear el Username
 $infoBox.SelectionColor = "Black"
-$infoBox.AppendText("Usuario:   ")
+$infoBox.AppendText("User:             ")
 
 if ($currentUser -notmatch "^[a-zA-Z]+\.[a-zA-Z]+$") {
     $infoBox.SelectionColor = "Red"
@@ -84,52 +91,44 @@ if ($currentUser -notmatch "^[a-zA-Z]+\.[a-zA-Z]+$") {
 $infoBox.AppendText("$currentUser`n")
 $infoBox.SelectionFont = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Regular)
 
-# Escribir el resto de la información en negro
+# Resto de la información (Inglés y separado)
 $infoBox.SelectionColor = "Black"
-$infoBox.AppendText("Equipo:    $manufacturer $model`n")
-$infoBox.AppendText("Serial:    $serial`n")
-$infoBox.AppendText("Hostname:  $hostname`n")
+$infoBox.AppendText("Email:            $userEmail`n")
+$infoBox.AppendText("Manufacturer:     $manufacturer`n")
+$infoBox.AppendText("Model:            $model`n")
+$infoBox.AppendText("Serial Number:    $serial`n")
+$infoBox.AppendText("Hostname:         $hostname`n")
 
 $form.Controls.Add($infoBox)
 
-# --- BOTONES (Desplazados hacia abajo para dar espacio al texto) ---
-$startY = 120
+# --- DIVIDER LINE ---
+$divider = New-Object System.Windows.Forms.Label
+$divider.BorderStyle = [System.Windows.Forms.BorderStyle]::Fixed3D
+$divider.Location = New-Object System.Drawing.Point(20, 160)
+$divider.Size = New-Object System.Drawing.Size(365, 2)
+$form.Controls.Add($divider)
+
+# --- BUTTONS ---
+$startY = 180 # Ajustado para iniciar debajo de la línea divisora
 $btnHeight = 40
 $spacing = 10
 
 $btnMDM = New-Object System.Windows.Forms.Button
 $btnMDM.Location = New-Object System.Drawing.Point(60, $startY)
 $btnMDM.Size = New-Object System.Drawing.Size(280, $btnHeight)
-$btnMDM.Text = "1. Forzar Instalación de MDM"
-$btnMDM.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Instalando MDM...", "Acción") })
+$btnMDM.Text = "1. Force MDM Installation"
+$btnMDM.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Installing MDM...", "Action") })
 $form.Controls.Add($btnMDM)
 
 $btnCS = New-Object System.Windows.Forms.Button
 $btnCS.Location = New-Object System.Drawing.Point(60, ($startY + $btnHeight + $spacing))
 $btnCS.Size = New-Object System.Drawing.Size(280, $btnHeight)
-$btnCS.Text = "2. Instalar CrowdStrike EDR"
-$btnCS.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Instalando EDR...", "Acción") })
+$btnCS.Text = "2. Install CrowdStrike EDR"
+$btnCS.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Installing EDR...", "Action") })
 $form.Controls.Add($btnCS)
 
 $btnInv = New-Object System.Windows.Forms.Button
 $btnInv.Location = New-Object System.Drawing.Point(60, ($startY + ($btnHeight*2) + ($spacing*2)))
 $btnInv.Size = New-Object System.Drawing.Size(280, $btnHeight)
-$btnInv.Text = "3. Registrar en Inventario"
-$btnInv.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Registrado S/N: $serial", "Inventario") })
-$form.Controls.Add($btnInv)
-
-$btnUser = New-Object System.Windows.Forms.Button
-$btnUser.Location = New-Object System.Drawing.Point(60, ($startY + ($btnHeight*3) + ($spacing*3)))
-$btnUser.Size = New-Object System.Drawing.Size(280, $btnHeight)
-$btnUser.Text = "4. Corregir Nombre de Usuario"
-$btnUser.Add_Click({
-    if ($currentUser -notmatch "^[a-zA-Z]+\.[a-zA-Z]+$") {
-        [System.Windows.Forms.MessageBox]::Show("Aquí se lanzaría el script de corrección.", "Corrección")
-    } else {
-        [System.Windows.Forms.MessageBox]::Show("El usuario ya tiene un formato válido.", "Aviso")
-    }
-})
-$form.Controls.Add($btnUser)
-
-# Mostrar la ventana en pantalla
-$form.ShowDialog() | Out-Null
+$btnInv.Text = "3. Register in Inventory"
+$
