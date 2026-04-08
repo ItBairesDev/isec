@@ -10,12 +10,9 @@ $DeviceCodeParams = @{
     Body = @{ client_id = $ClientID; scope = $Scope }
 }
 
-# Variable por defecto en caso de que comentes el bloque de OAuth para hacer pruebas
-$userEmail = "Not authenticated (Test Mode)"
-
-# Descomenta este bloque <# ... #> cuando tengas tu Client ID
-
+# Solicitar el código a Google
 $DeviceAuthResponse = Invoke-RestMethod @DeviceCodeParams
+
 Clear-Host
 Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host " AUTHENTICATION REQUIRED TO CONTINUE" -ForegroundColor Yellow
@@ -30,19 +27,36 @@ while (-not $Authenticated) {
         $TokenResponse = Invoke-RestMethod -Uri "https://oauth2.googleapis.com/token" -Method POST -Body @{
             client_id = $ClientID; device_code = $DeviceAuthResponse.device_code; grant_type = "urn:ietf:params:oauth:grant-type:device_code"
         } -ErrorAction Stop
+        
         $AccessToken = $TokenResponse.access_token
         $Authenticated = $true
         
         # OBTENER EL CORREO DEL USUARIO AUTENTICADO
         $UserInfo = Invoke-RestMethod -Uri "https://www.googleapis.com/oauth2/v3/userinfo" -Headers @{ Authorization = "Bearer $AccessToken" }
         $userEmail = $UserInfo.email
+        Write-Host "`nAuthentication successful!" -ForegroundColor Green
 
     } catch {
-        $err = $_.ErrorDetails.Message | ConvertFrom-Json
-        if ($err.error -eq "expired_token") { Write-Host "`nCode expired." -ForegroundColor Red; exit }
+        # Manejo de errores robusto para el polling de Google
+        if ($_.Exception.Response) {
+            $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+            $errBody = $reader.ReadToEnd() | ConvertFrom-Json
+            
+            if ($errBody.error -eq "authorization_pending") {
+                Write-Host "." -NoNewline
+            } elseif ($errBody.error -eq "expired_token") {
+                Write-Host "`nCode expired. Please run the script again." -ForegroundColor Red
+                exit
+            } else {
+                Write-Host "`nUnexpected Auth Error: $($errBody.error)" -ForegroundColor Red
+                exit
+            }
+        } else {
+            Write-Host "`nNetwork Error: $_" -ForegroundColor Red
+            exit
+        }
     }
 }
-
 
 # ==============================================================================
 # 2. SYSTEM DATA COLLECTION
@@ -64,7 +78,7 @@ Add-Type -AssemblyName System.Drawing
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "IT Provisioning Tool"
-$form.Size = New-Object System.Drawing.Size(420, 500) # Formulario más alto
+$form.Size = New-Object System.Drawing.Size(420, 500) 
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
@@ -72,7 +86,7 @@ $form.MaximizeBox = $false
 # --- INFO BOX (Top) ---
 $infoBox = New-Object System.Windows.Forms.RichTextBox
 $infoBox.Location = New-Object System.Drawing.Point(40, 20)
-$infoBox.Size = New-Object System.Drawing.Size(320, 130) # Cuadro de texto más alto
+$infoBox.Size = New-Object System.Drawing.Size(320, 130)
 $infoBox.ReadOnly = $true
 $infoBox.BackColor = $form.BackColor 
 $infoBox.BorderStyle = 'None'
@@ -91,7 +105,7 @@ if ($currentUser -notmatch "^[a-zA-Z]+\.[a-zA-Z]+$") {
 $infoBox.AppendText("$currentUser`n")
 $infoBox.SelectionFont = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Regular)
 
-# Resto de la información (Inglés y separado)
+# Resto de la información 
 $infoBox.SelectionColor = "Black"
 $infoBox.AppendText("Email:            $userEmail`n")
 $infoBox.AppendText("Manufacturer:     $manufacturer`n")
@@ -109,7 +123,7 @@ $divider.Size = New-Object System.Drawing.Size(365, 2)
 $form.Controls.Add($divider)
 
 # --- BUTTONS ---
-$startY = 180 # Ajustado para iniciar debajo de la línea divisora
+$startY = 180 
 $btnHeight = 40
 $spacing = 10
 
@@ -131,4 +145,21 @@ $btnInv = New-Object System.Windows.Forms.Button
 $btnInv.Location = New-Object System.Drawing.Point(60, ($startY + ($btnHeight*2) + ($spacing*2)))
 $btnInv.Size = New-Object System.Drawing.Size(280, $btnHeight)
 $btnInv.Text = "3. Register in Inventory"
-$
+$btnInv.Add_Click({ [System.Windows.Forms.MessageBox]::Show("Registered S/N: $serial", "Inventory") })
+$form.Controls.Add($btnInv)
+
+$btnUser = New-Object System.Windows.Forms.Button
+$btnUser.Location = New-Object System.Drawing.Point(60, ($startY + ($btnHeight*3) + ($spacing*3)))
+$btnUser.Size = New-Object System.Drawing.Size(280, $btnHeight)
+$btnUser.Text = "4. Fix Username Format"
+$btnUser.Add_Click({
+    if ($currentUser -notmatch "^[a-zA-Z]+\.[a-zA-Z]+$") {
+        [System.Windows.Forms.MessageBox]::Show("Correction script would launch here.", "Correction")
+    } else {
+        [System.Windows.Forms.MessageBox]::Show("The user already has a valid format.", "Notice")
+    }
+})
+$form.Controls.Add($btnUser)
+
+# Show Window
+$form.ShowDialog() | Out-Null
